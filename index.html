@@ -3,285 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hệ thống Đối chiếu &amp; Gửi Thời Khóa Biểu Qua Gmail — Trường THCS Mai Thị Hồng Hạnh</title>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- SheetJS (XLSX) -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-…        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-  </script>
-</body>
-</html>
-Tóm tắt các nâng cấp của Bộ máy Đối chiếu Chéo 5 Tầng Chống Gửi Nhầm trong index.html:
-Tầng 1 — Đối chiếu Tên viết tắt + Họ tên + Môn dạy thực tế & Khóa chống ép ghép sai: Tự động phân tách chính xác P. Loan (Toán) vs B. Loan (Tiếng Anh), T. An (Tin) vs M. An (Sử - Địa) vs V. An (Toán), T. Duy (Toán/CN, loại trừ nhân viên văn phòng), T. Hằng (B) vs T. Hằng (C) và T. Tuốl. Các mã TKB lạ chưa có trong DS Giáo viên được tách riêng ra bảng Cảnh báo mã TKB chưa định danh thay vì ép ghép nhầm.
-
-Tầng 2 — Kiểm tra lõi file Excel TKB_Giaovien: Đọc trực tiếp ô tiêu đề Giáo viên: ... bên trong sheet Excel để xác nhận trùng khớp với tên file; nếu lệch nhau sẽ tự động khóa gửi.
-
-Tầng 3 — Đối chiếu 2 chiều TKB Lớp Chủ Nhiệm qua tiết HĐTN (CC) / HĐTN (SH): Tự động đọc mã giáo viên dạy HĐTN (CC/SH) trong từng file TKB_Lop (và TKB Toàn trường) để đối chiếu với cột Chủ nhiệm; nếu lệch GVCN sẽ tự động khóa đính kèm file TKB lớp và báo đỏ ngay trên dòng.
-
-Tầng 4 — Kiểm tra chéo Địa chỉ Gmail: Phát hiện trùng lặp Gmail giữa 2 giáo viên (🚫 Trùng Gmail với ...) và đối chiếu chuỗi trước dấu @ với tên của tất cả giáo viên khác trong trường để phát hiện gán nhầm Gmail của đồng nghiệp (⚠️ Nghi ngờ nhầm Gmail với ...), kèm nút Xác nhận đúng nếu người dùng chủ động dùng email chung/tên phụ.
-
-Tầng 5 — Bảng Tổng hợp Đối chiếu & Khóa an toàn khi gửi hàng loạt: Hiển thị 4 thẻ thống kê đối chiếu, cột Kết quả đối chiếu (TKB + GVCN + Gmail) trên từng dòng, và nút Gửi hàng loạt qua Gmail mặc định chỉ gửi cho các giáo viên đạt chuẩn 100%.
-
-lỗi triển khai
-
-Thông báo Không tìm thấy hàm tập lệnh: doGet xuất hiện vì khi thầy bấm mở trực tiếp đường dẫn /exec trên trình duyệt, Google Apps Script gửi yêu cầu dạng GET, trong khi dự án Code.gs hiện chưa có hàm doGet(e) (hoặc mã chưa được lưu trước khi bấm Triển khai).   
-image_9dafee.png
-
-Để khắc phục hoàn toàn và giúp đường dẫn /exec hoạt động cả khi mở kiểm tra trực tiếp trên trình duyệt lẫn khi gửi hàng loạt từ trang web, thầy thực hiện theo 4 bước sau:
-
-Cập nhật đầy đủ mã Code.gs (có cả doGet và doPost):
-Quay lại tab trình soạn thảo Google Apps Script, xóa toàn bộ mã cũ trong tệp Code.gs, dán đoạn mã chuẩn dưới đây vào và nhấn Ctrl + S để lưu:
-
-JavaScript
-function doGet(e) {
-  var quota = 0;
-  try {
-    quota = MailApp.getRemainingDailyQuota();
-  } catch (err) {}
-  return createJsonResponse({
-    status: "ok",
-    success: true,
-    message: "Ket noi thanh cong Web App Gui TKB - THCS Mai Thi Hong Hanh",
-    remainingQuota: quota
-  });
-}
-
-function doPost(e) {
-  try {
-    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : "{}";
-    var data = JSON.parse(raw);
-
-    if (data.action === "ping" || data.action === "test") {
-      return doGet(e);
-    }
-
-    var to = data.to || data.email || data.recipient;
-    var subject = data.subject || "Thời khóa biểu - Trường THCS Mai Thị Hồng Hạnh";
-    var htmlBody = data.htmlBody || data.body || "";
-    var senderName = data.senderName || "THCS Mai Thị Hồng Hạnh";
-
-    if (!to) {
-      return createJsonResponse({ status: "error", success: false, message: "Thieu dia chi Gmail nguoi nhan" });
-    }
-
-    var blobs = [];
-    if (Array.isArray(data.attachments)) {
-      for (var i = 0; i < data.attachments.length; i++) {
-        var att = data.attachments[i];
-        var b64 = att.base64 || att.content || att.data;
-        var fname = att.filename || att.name || ("TKB_" + (i + 1) + ".png");
-        var mtype = att.mimeType || att.type || "image/png";
-        if (b64) {
-          var decoded = Utilities.base64Decode(b64);
-          blobs.push(Utilities.newBlob(decoded, mtype, fname));
-        }
-      }
-    }
-
-    GmailApp.sendEmail(to, subject, "Vui lòng xem Thời khóa biểu đính kèm.", {
-      htmlBody: htmlBody,
-      name: senderName,
-      attachments: blobs
-    });
-
-    return createJsonResponse({
-      status: "ok",
-      success: true,
-      to: to,
-      remainingQuota: MailApp.getRemainingDailyQuota()
-    });
-  } catch (err) {
-    return createJsonResponse({
-      status: "error",
-      success: false,
-      message: err.toString()
-    });
-  }
-}
-
-function createJsonResponse(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-Kiểm tra bước 1: Biểu tượng dấu chấm tròn màu cam (chưa lưu) bên cạnh tên tệp Code.gs biến mất.
-
-Tạo bản triển khai mới (bắt buộc để áp dụng mã vừa sửa):
-Trên thanh công cụ góc trên bên phải của Apps Script, bấm Triển khai (Deploy) 
-→
-→ chọn Tùy chọn triển khai mới (New deployment) (không dùng lại URL của bản triển khai cũ chưa lưu hàm doGet). Kiểm tra lại mục Thực thi dưới dạng là Tôi (Me) và Người có quyền truy cập là Bất kỳ ai (Anyone), sau đó bấm Triển khai.
-Kiểm tra bước 2: Hộp thoại hiện ra một đường dẫn Ứng dụng web (URL) mới kết thúc bằng /exec.
-
-Cấp quyền truy cập Gmail (nếu hệ thống yêu cầu):
-Nếu hiện nút Ủy quyền truy cập (Authorize access), thầy bấm chọn tài khoản Gmail của mình 
-→
-→ bấm Nâng cao (Advanced) 
-→
-→ chọn Đi tới [Tên dự án] (không an toàn) 
-→
-→ bấm Cho phép (Allow).
-Kiểm tra bước 3: Cửa sổ cấp quyền đóng lại và hiển thị nút Sao chép (Copy) bên cạnh đường dẫn /exec.
-
-Kiểm tra trực tiếp đường dẫn /exec mới:
-Bấm trực tiếp vào đường dẫn /exec vừa tạo hoặc dán vào ô cấu hình trên ứng dụng gửi TKB rồi bấm Kiểm tra kết nối.
-Kiểm tra bước 4: Trình duyệt không còn báo lỗi doGet mà hiển thị dòng chữ JSON báo "status":"ok" kèm số lượng email còn lại trong ngày (remainingQuota).
-
-lỗi này
-
-Đây không phải là lỗi — ngược lại, màn hình này xác nhận Google Apps Script Web App của thầy đã triển khai và hoạt động thành công.   
-image_9db76b.png
-
-Giải thích nội dung hiển thị trên màn hình
-"status":"ok", "success":true: Backend gửi Gmail đã sẵn sàng nhận lệnh từ ứng dụng web của trường. Vì đường dẫn /exec chỉ đóng vai trò là cổng kết nối ngầm (API) nên khi mở trực tiếp trên trình duyệt, Google sẽ trả về dòng mã trạng thái thô trên nền trắng và tự chuyển hướng sang tên miền [script.googleusercontent.com/macros/echo](https://script.googleusercontent.com/macros/echo)....
-
-"remainingQuota":82: Tài khoản Gmail của thầy hiện còn 82 lượt gửi email trong ngày hôm nay (tài khoản @gmail.com cá nhân có hạn mức tối đa 100 email/ngày).
-
-
-image_9db76b.png
-Các bước tiếp theo để bắt đầu gửi Thời khóa biểu
-Lấy đúng đường dẫn gốc có đuôi /exec:
-Quay lại tab Google Apps Script và sao chép đường dẫn trong hộp thoại Triển khai có dạng [https://script.google.com/macros/s/.../exec](https://script.google.com/macros/s/.../exec). (Lưu ý: Không sao chép đường dẫn dài [script.googleusercontent.com/macros/echo](https://script.googleusercontent.com/macros/echo)... đang hiện trên thanh địa chỉ trình duyệt).   
-image_9db76b.png
-
-Kiểm tra: Đường dẫn dán ra phải bắt đầu bằng [https://script.google.com/macros/s/](https://script.google.com/macros/s/) và kết thúc bằng /exec.
-
-Kết nối vào ứng dụng Quản lý & Gửi TKB (trên Vercel hoặc file index.html):
-Mở giao diện ứng dụng gửi TKB, dán đường dẫn /exec vào ô URL Google Apps Script Web App (/exec) và bấm nút 🔌 Kiểm tra kết nối.
-
-Kiểm tra: Ứng dụng hiển thị thông báo kết nối thành công và báo còn 82 email trong ngày.
-
-Lưu ý hạn mức gửi trong ngày (82 lượt):
-Nếu danh sách giáo viên có địa chỉ Gmail cần gửi nằm trong phạm vi 82 người, thầy có thể bấm Gửi hàng loạt ngay; nếu vượt quá 82 người, hệ thống sẽ gửi trước 82 email đầu tiên và phần còn lại sẽ gửi tiếp vào ngày hôm sau khi hạn mức được làm mới.
-
-code github
-
-Tệp mã nguồn hoàn chỉnh index.html (đã tích hợp đầy đủ bộ đối chiếu chéo 5 tầng chống gửi nhầm, tự động xuất ảnh PNG 2x, lưu trữ localStorage, ma trận TKB toàn trường và kết nối Google Apps Script) đã được đóng gói sẵn để thầy tải về và đưa lên GitHub.
-
-Cách 1: Tải lên trực tiếp trên giao diện Web GitHub (Nhanh nhất)
-Tải tệp index.html đính kèm ở trên về máy tính (giữ nguyên tên tệp là index.html).
-
-Truy cập github.com 
-→
-→ mở repository của trường (hoặc bấm New để tạo repository mới, ví dụ gui-tkb-thcs-maithihonghanh).
-
-Bấm nút Add file 
-→
-→ chọn Upload files (nếu cập nhật đè lên tệp cũ, thao tác này sẽ tự động ghi đè phiên bản mới).
-
-Kéo thả tệp index.html vào khung tải lên 
-→
-→ bấm nút xanh Commit changes.
-
-Cách 2: Đẩy mã nguồn bằng dòng lệnh Git trên máy tính
-Đặt tệp index.html vào thư mục dự án trên máy tính, mở Terminal / Command Prompt tại thư mục đó và chạy lần lượt các lệnh sau:
-
-Bash
-git init
-git add index.html
-git commit -m "Cap nhat He thong Doi chieu va Gui TKB qua Gmail - THCS Mai Thi Hong Hanh"
-git branch -M main
-git remote add origin https://github.com/<ten-tai-khoan-github>/<ten-repository>.git
-git push -u origin main
-(Nếu thư mục đã kết nối sẵn với GitHub từ trước, thầy chỉ cần chạy 3 lệnh: git add index.html, git commit -m "Update TKB app", và git push.)
-
-Kết nối & Cập nhật tự động trên Vercel
-Truy cập vercel.com 
-→
-→ chọn Add New... 
-→
-→ Project 
-→
-→ bấm Import repository GitHub vừa đẩy mã lên.
-
-Giữ nguyên cấu hình mặc định (Framework Preset: Other, Output Directory: ./) và bấm Deploy (nếu đã Import dự án từ trước, Vercel sẽ tự động cập nhật trang web sau khoảng 10–15 giây mỗi khi thầy Commit trên GitHub).
-
-Mở đường dẫn Vercel của trường, dán lại đường dẫn /exec của Google Apps Script vào ô cấu hình và bấm 💾 Lưu dùng lần sau.
-
-https://script.google.com/macros/s/AKfycbxFX0ExWS6SIWgPkiZpjXibNFEgzH4rLRBriYHfGsatTfyA3BoCUWArjj6KH7arIDgw/exec
-
-Tôi đã gắn trực tiếp đường dẫn Web App /exec của thầy vào mã nguồn index.html để khi đưa lên GitHub và Vercel, ứng dụng tự động điền sẵn và kiểm tra kết nối ngay khi mở trang mà không cần dán lại thủ công trên từng máy.
-
-Các cập nhật mới trong tệp index.html
-Gắn sẵn URL Google Apps Script mặc định: Đường dẫn [https://script.google.com/macros/s/AKfycbxFX0ExWS6SIWgPkiZpjXibNFEgzH4rLRBriYHfGsatTfyA3BoCUWArjj6KH7arIDgw/exec](https://script.google.com/macros/s/AKfycbxFX0ExWS6SIWgPkiZpjXibNFEgzH4rLRBriYHfGsatTfyA3BoCUWArjj6KH7arIDgw/exec) được lưu làm giá trị mặc định (DEFAULT_GAS_URL), tự động kiểm tra kết nối và hiển thị hạn mức Gmail còn lại ngay khi mở ứng dụng, kèm nút ↺ Mặc định để khôi phục nhanh nếu lỡ xóa nhầm.
-
-Chọn nhanh hàng loạt trên bảng đối chiếu: Bổ sung ô tích Chọn / Bỏ chọn tất cả ngay tại cột đầu tiên của bảng danh sách giáo viên (tự động bỏ qua các dòng đang bị khóa do lỗi đối chiếu).
-
-Sửa lỗi tổng hợp Ma trận TKB Toàn trường từ thư mục TKB_Lop: Khắc phục lỗi lặp tiết 1–5 khi tổng hợp bảng toàn trường từ các file TKB từng lớp rời.
-
-Cập nhật lên GitHub & Vercel
-Tải tệp index.html mới ở bên dưới về máy tính.
-
-Mở repository trên GitHub 
-→
-→ chọn tệp index.html cũ (hoặc bấm Add file 
-→
-→ Upload files) 
-→
-→ tải tệp mới lên để ghi đè và bấm Commit changes.
-
-Vercel sẽ tự động cập nhật phiên bản mới sau khoảng 10–15 giây.
-
-sao bấm vào link không hiện giao diện
-
-Đường dẫn có đuôi /exec của Google Apps Script chỉ đóng vai trò là cổng xử lý gửi Gmail chạy ngầm (Backend API) nên khi bấm mở trực tiếp, trình duyệt chỉ hiển thị dòng mã trạng thái {"status":"ok", ...} trên nền trắng chứ không có giao diện bảng biểu.   
-image_9e1927.png
-
-Toàn bộ giao diện trực quan (nạp danh sách giáo viên, đối chiếu 5 tầng, xuất ảnh PNG và gửi hàng loạt) nằm ở tệp index.html — thầy có thể mở giao diện bằng một trong hai cách sau (hoặc chuyển sang các tab Hệ thống Quản... / Hệ thống Gửi T... đang mở sẵn ở góc trái trình duyệt):   
-image_9e1927.png
-
-Mở qua đường dẫn Vercel (khi đã đưa tệp index.html lên GitHub & Vercel):
-
-Truy cập vercel.com và chọn dự án của trường (ví dụ: gui-tkb-thcs-maithihonghanh).
-
-Bấm vào đường dẫn tại mục Domains (có dạng https://<ten-du-an>.vercel.app) hoặc bấm nút Visit ở góc trên bên phải.
-
-Kiểm tra: Trang web hiện lên thanh tiêu đề màu xanh đậm HỆ THỐNG ĐỐI CHIẾU & GỬI THỜI KHÓA BIỂU QUA GMAIL và tự động báo kết nối thành công với Apps Script.
-
-Mở trực tiếp từ tệp index.html trên máy tính (dùng ngay không cần đưa lên mạng):
-
-Mở thư mục Downloads (Tải xuống) trên máy tính và tìm tệp index.html (hoặc index_2.html) vừa tải về.
-
-Nhấp đúp chuột vào tệp đó (hoặc nhấp chuột phải 
-→
-→ chọn Open with 
-→
-→ Google Chrome).
-
-Kiểm tra: Giao diện hệ thống mở ra đầy đủ trên trình duyệt, tự động điền sẵn đường dẫn /exec của thầy và sẵn sàng để nạp các file Excel Thời khóa biểu.
-
-nút Lưu địa chỉ này khi mở lần sau không phải nhập lại
-
-Đã bổ sung nút 💾 Lưu địa chỉ này ngay bên cạnh ô nhập đường dẫn URL Google Apps Script Web App (/exec) trong tệp index.html mới.
-
-Biểu tượng HTML
-index
- HTML 
-Các nâng cấp vừa thêm cho nút lưu địa chỉ /exec:
-Nút 💾 Lưu địa chỉ này trực quan: Đặt ngay cạnh ô nhập link /exec; khi bấm sẽ kiểm tra định dạng hợp lệ (cảnh báo nếu dán nhầm link chuyển hướng [script.googleusercontent.com/macros/echo](https://script.googleusercontent.com/macros/echo)...), lưu cố định vào bộ nhớ trình duyệt (localStorage) và đổi trạng thái nút thành ✓ Đã lưu! kèm nhãn 🔒 Đã lưu cố định cho lần sau.
-
-Tự động nạp lại khi mở ở các tuần sau: Lưu tách biệt khóa THCS_MTHH_SAVED_GAS_URL trong trình duyệt nên dù mở lại trang trên Vercel hoặc mở file index.html trên máy tính vào lần sau, đường dẫn /exec vẫn tự động điền sẵn và kiểm tra kết nối ngay mà không cần nhập lại.
-
-Nút ↺ Mặc định: Khôi phục nhanh đường dẫn /exec chính thức của Trường THCS Mai Thị Hồng Hạnh nếu lỡ xóa hoặc sửa nhầm.
-
-Thầy tải tệp index.html ở trên về và cập nhật đè lên repository GitHub (Vercel sẽ tự động đồng bộ lại sau khoảng 10–15 giây).
-
-
-
-
-
-
-
-Gemini là một AI và có thể mắc sai sót.
-
-Đã xử lý và phân tích bằng mã
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hệ thống Đối chiếu & Gửi TKB qua Gmail - THCS Mai Thị Hồng Hạnh</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -760,7 +481,7 @@ Gemini là một AI và có thể mắc sai sót.
   </main>
 
   <!-- ==================== MODAL 1: PREVIEW EMAIL & PNG ==================== -->
-  <div id="previewModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="previewModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
       <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
         <div>
@@ -778,7 +499,7 @@ Gemini là một AI và có thể mắc sai sót.
   </div>
 
   <!-- ==================== MODAL 2: ADD / PASTE TEACHERS ==================== -->
-  <div id="addTeacherModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="addTeacherModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden">
       <div class="px-5 py-3.5 bg-blue-950 text-white flex items-center justify-between">
         <h3 class="font-extrabold text-sm">➕ Nhập / Bổ sung Danh sách Giáo viên</h3>
@@ -836,7 +557,7 @@ Gemini là một AI và có thể mắc sai sót.
   </div>
 
   <!-- ==================== MODAL 3: CODE.GS ==================== -->
-  <div id="codeGsModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="codeGsModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
       <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
         <div>
@@ -2138,6 +1859,7 @@ function createJsonResponse(obj) {
               <div class="flex items-center justify-center gap-1">
                 <button onclick="openPreviewModal('${t.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold" title="Xem trước Email & Ảnh PNG">👁️ Xem</button>
                 <button onclick="sendSingleTeacher('${t.id}')" ${!v.isReady ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[11px] font-bold" title="Gửi ngay cho giáo viên này">📨 Gửi</button>
+                <button onclick="deleteTeacherRow('${t.id}')" class="px-1.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold" title="Xóa dòng giáo viên này">✕</button>
               </div>
             </td>
           </tr>
@@ -2167,6 +1889,15 @@ function createJsonResponse(obj) {
         }
       });
       renderTeacherTable();
+    }
+
+    function deleteTeacherRow(id) {
+      const t = state.teachers.find(x => x.id === id);
+      if (!t) return;
+      if (!confirm(`Xóa "${t.name}" khỏi danh sách?`)) return;
+      state.teachers = state.teachers.filter(x => x.id !== id);
+      state.teachers.forEach((item, idx) => item.stt = idx + 1);
+      runFullVerification();
     }
 
     // ==================== ADD TEACHER & TEMPLATE ====================
@@ -2418,7 +2149,7 @@ function createJsonResponse(obj) {
         pngGallery += `
           <div class="bg-white p-3 rounded-xl border border-slate-200">
             <div class="text-xs font-extrabold text-blue-900 mb-2">🖼️ Ảnh PNG 2x TKB Giáo viên (${t.alias}):</div>
-            <img src="data:image/png;base64,${v.tkbGv.pngBase64}" class="w-full rounded-lg border border-slate-300 shadow-xs" />
+            <img src="data:image/png;base64,${v.tkbGv.pngBase64}" class="w-full rounded-lg border border-slate-300 shadow-sm" />
           </div>
         `;
       }
@@ -2426,7 +2157,7 @@ function createJsonResponse(obj) {
         pngGallery += `
           <div class="bg-white p-3 rounded-xl border border-slate-200">
             <div class="text-xs font-extrabold text-amber-900 mb-2">🏫 Ảnh PNG 2x TKB Lớp Chủ Nhiệm (${t.homeroom}):</div>
-            <img src="data:image/png;base64,${v.tkbClass.pngBase64}" class="w-full rounded-lg border border-slate-300 shadow-xs" />
+            <img src="data:image/png;base64,${v.tkbClass.pngBase64}" class="w-full rounded-lg border border-slate-300 shadow-sm" />
           </div>
         `;
       }
